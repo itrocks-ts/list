@@ -3,12 +3,14 @@ import { ActionEntry }            from '@itrocks/action'
 import { getActions }             from '@itrocks/action'
 import { Need }                   from '@itrocks/action'
 import { Request }                from '@itrocks/action-request'
+import type { Type }              from '@itrocks/class-type'
 import { Route }                  from '@itrocks/route'
 import { routeOf }                from '@itrocks/route'
 import { dataSource }             from '@itrocks/storage'
 import { Identifiers }            from '@itrocks/storage'
 import { SearchType }             from '@itrocks/storage'
 import { SelectionError }         from '@itrocks/storage'
+import type { ListColumnsView }   from './access'
 import { ListView }               from './access'
 import { listAccess }             from './access'
 import { listColumnsView }        from './access'
@@ -48,6 +50,11 @@ export class List<T extends object = object> extends Action<T>
 	protected canResizeColumns(_request: Request<T>): boolean
 	{
 		return true
+	}
+
+	protected columnsView(type: Type, primarySort?: Readonly<[string, boolean]>): ListColumnsView | undefined
+	{
+		return listColumnsView(type, primarySort)
 	}
 
 	protected filterBar(request: Request<T>): ListView
@@ -95,7 +102,7 @@ export class List<T extends object = object> extends Action<T>
 		for (const column of columns) column.search = filter.search[column.name] ?? ''
 		sort.getParams(request.request, type)
 
-		const columnsView  = listColumnsView(type, Object.entries(sort.sorted ?? {})[0])
+		const columnsView  = this.columnsView(type, Object.entries(sort.sorted ?? {})[0])
 		const activeSearch = await listSearch(request, filter, access, scope, columnsView?.searchOnOwner)
 		if (captureListSearch(request, activeSearch)) {
 			return this.htmlResponse('', 204)
