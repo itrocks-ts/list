@@ -1,5 +1,6 @@
 import { Type }                  from '@itrocks/class-type'
 import { ListReflectClass }      from '@itrocks/list-properties'
+import { resolvePropertyPath }   from '@itrocks/reflect-path'
 import { Request }               from '@itrocks/request-response'
 import { dataSource }            from '@itrocks/storage'
 import type { Identifier }       from '@itrocks/storage'
@@ -106,44 +107,86 @@ export async function projectColumnOutput<T extends object>(
 	access: ListAccess, view?: ListColumnsView
 )
 {
-	const columns       = [...source]
-	const objectColumns = new Set<ListColumn>()
-	const authorised    = new Set<string>()
+	const authorised  = new Set<string>()
+	const columns     = [...source]
+	const extraFields = new Set<string>()
+	const fullColumns = new Set<ListColumn>()
+	const projected   = new Set<ListColumn>()
 	for (const column of columns) {
 		const fields = view?.objectFields?.(column)
 		if (!fields) continue
-		objectColumns.add(column)
-		for (const field of fields) {
+		const paths = ('projected' in fields)
+			? fields.projected
+			: fields
+		if ('projected' in fields) {
+			projected.add(column)
+			for (const field of paths) {
+				extraFields.add(field)
+			}
+		}
+		else {
+			fullColumns.add(column)
+		}
+		for (const field of paths) {
 			if (authorised.has(field)) continue
 			await access.authorise(field)
 			authorised.add(field)
 		}
 	}
-	const result  = await projectColumns(type, columns, search, options)
-	const objects = objectColumns.size && result.rows.length
-		? await dataSource().search(type, search, [new Identifiers(result.rows.map(row => row.rootId))])
-		: []
-	const byId     = new Map(objects.map(object => [String(object.id), object]))
-	const objectOf = objectColumns.size
-		? (column: ListColumn, id: Identifier) => objectColumns.has(column) ? byId.get(String(id)) : undefined
-		: undefined
+	const result = await projectColumns(type, columns, search, options, extraFields)
+	let   objectOf: ColumnObject | undefined
+	if (fullColumns.size || projected.size) {
+		const ids     = result.rows.filter(row => fullColumns.size || !row.object).map(row => row.rootId)
+		const objects = ids.length
+			? await dataSource().search(type, search, [new Identifiers(ids)])
+			: []
+		const byId  = new Map(objects.map(object => [String(object.id), object]))
+		const roots = new Map(result.rows.map(row => [String(row.rootId), row.object]))
+		objectOf    = (column, id) => {
+			if (fullColumns.has(column)) {
+				return byId.get(String(id))
+			}
+			if (projected.has(column)) {
+				return roots.get(String(id)) ?? byId.get(String(id))
+			}
+		}
+	}
 
-	return 'projected' in source
+	return ('projected' in source)
 		? source.projected(result, view?.output, objectOf)
 		: renderProjectedRows(result, columns, view?.output, objectOf)
 }
 
 export async function projectColumns<T extends object>(
-	type: Type<T>, columns: readonly ListColumn[], search: SearchType<T>, options: Option[]
+	type: Type<T>, columns: readonly ListColumn[], search: SearchType<T>, options: Option[],
+	extraFields?: ReadonlySet<string>
 ): Promise<ProjectionResult<T>>
 {
-	const singular = columns.filter(column => !column.multiple)
+	const singular                = columns.filter(column => !column.multiple)
 	const selections: Selection[] = singular.map(column => column.selection())
-	const parents = [...new Set(columns.flatMap(column => column.component?.parent ? [column.component.parent] : []))]
+	const parents                 = [...new Set(columns.flatMap(column => column.component?.parent
+		? [column.component.parent]
+		: []
+	))]
 		.filter(path => !singular.some(column => column.name === path))
 	selections.push(...parents.map(path => ({ path, objectFields: [] })))
+	if (extraFields?.size) {
+		const selected = new Set(['id', ...singular.map(column => column.name), ...parents])
+		for (const field of extraFields) {
+			if (selected.has(field)) continue
+			const { target } = resolvePropertyPath(type, field)
+			selections.push(target ? { path: field, objectFields: [] } : field)
+		}
+	}
 	const result = await dataSource().select(type, selections, search, options)
-	if (!columns.some(column => column.multiple)) return result
+	if (!columns.some(column => column.multiple)) {
+		if (selections.length === columns.length) return result
+		return {
+			...result,
+			columns: result.columns.slice(0, columns.length),
+			rows:    result.rows.map(row => ({ ...row, cells: row.cells.slice(0, columns.length) }))
+		}
+	}
 
 	const projectedColumns = columns.map(column => ({ path: column.name, kind: column.multiple
 		? 'scalar' as const
@@ -218,10 +261,7 @@ export async function projectColumns<T extends object>(
 					value: value ?? []
 				} satisfies ProjectionCell
 			}))
-			return {
-				cells,
-				rootId: row.rootId
-			}
+			return { ...row, cells }
 		}))
 	}
 }

@@ -46,11 +46,12 @@ list. The callback receives the list type and its first applied sort entry, if a
 `output(column, cell, property)` callback can return HTML, including an empty string, or `undefined` to use the
 standard renderer. It may also return a promise. The third argument is a `ReflectPropertyPath` with the full column
 path and the root class. Return the display dependency paths from `objectFields(column)` to attach the source
-object to that reflection. List authorises the paths before loading objects for the selected row IDs with the
-effective search criteria. Extensions declare the paths whose values they display. The same callback
-applies to the initial list, feed rows, and cells added by the column selector. The optional `view` follows the
-usual `{ template, ...data }` contract. The optional `sort` replaces the storage sort for the initial list and
-feed rows while retaining the applied sort and direction in the interface.
+object to that reflection. Return `{ projected: paths }` when scalar paths provide everything the renderer
+needs. List can then use the partial root object from the primary query. An array of paths requests a full
+object. List authorises the paths before fetching values and uses the effective criteria for any full-object lookup.
+The same callback applies to the initial list, feed rows, and cells added by the column selector. The optional
+`view` follows the usual `{ template, ...data }` contract. The optional `sort` replaces the storage sort for the
+initial list and feed rows while retaining the applied sort and direction in the interface.
 
 With `searchOnOwner(property)`, a column extension can make a filter search the object owning the configured
 property. List applies the same representative matching used for object columns and authorises the resulting

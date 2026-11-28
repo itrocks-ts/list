@@ -18,7 +18,7 @@ export type ListColumnOutput = (
 ) => string | undefined | Promise<string | undefined>
 
 export type ListColumnsView = {
-	objectFields?:  (column: ListColumn) => readonly string[] | undefined
+	objectFields?:  (column: ListColumn) => readonly string[] | { projected: readonly string[] } | undefined
 	output?:        ListColumnOutput
 	searchOnOwner?: (property: ResolvedPropertyPath) => boolean
 	sort?:          Sort
