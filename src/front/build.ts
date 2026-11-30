@@ -104,8 +104,15 @@ build<HTMLTableElement>(
 		const addition = new TableColumnAdd({ identify: header => header.dataset.property })
 		const instance = tableByElement(table, {
 			plugins: [
-				tableColumnReorder, resize, addition, TableColumnReorderFreeze, TableFeed, TableFreeze,
-				TableFreezeInheritBackground, TableFreezeInheritBorder, tableLink
+				tableColumnReorder,
+				TableColumnReorderFreeze,
+				resize,
+				TableFeed,
+				TableFreeze,
+				TableFreezeInheritBackground,
+				TableFreezeInheritBorder, // After TableFreeze
+				addition, // After TableColumnReorder and freeze plugins
+				tableLink
 			]
 		})
 		table.dispatchEvent(new CustomEvent('itrocks:list-ready', {
