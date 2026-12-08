@@ -8,11 +8,13 @@
 		"@itrocks/action-pack": "latest",
 		"@itrocks/action-request": "latest",
 		"@itrocks/build": "latest",
+		"@itrocks/class-file": "latest",
 		"@itrocks/class-type": "latest",
 		"@itrocks/class-view": "latest",
 		"@itrocks/composition": "latest",
 		"@itrocks/core-transformers": "latest",
 		"@itrocks/decorator": "latest",
+		"@itrocks/former-name": "latest",
 		"@itrocks/list-properties": "latest",
 		"@itrocks/property-select": "latest",
 		"@itrocks/property-type": "latest",
@@ -31,7 +33,6 @@
 	},
 	"description": "Generic action-based object list navigation in HTML and JSON",
 	"devDependencies": {
-		"@itrocks/class-file": "latest",
 		"@itrocks/fastify-file-session-store": "latest",
 		"@types/node": "^24.10",
 		"pdf-lib": "^1.17.1",
@@ -109,5 +110,5 @@
 		"build:front": "tsc -p src/front/tsconfig.json",
 		"test": "npm run build:cjs && node --test \"test/**/*.test.mjs\""
 	},
-	"version": "0.35.0"
+	"version": "0.35.1"
 }

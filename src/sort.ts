@@ -7,6 +7,7 @@ import { PropertyPath }       from '@itrocks/storage'
 import { Sort as SortOption } from '@itrocks/storage'
 import { Columns }            from './columns'
 import { Parameter }          from './parameter'
+import { resolveListPath }    from './property-path'
 
 interface Sorted {
 	[key: string]: boolean
@@ -51,10 +52,9 @@ export class Sort<T extends object> extends Parameter
 			}
 		}
 
-		if (typeof request.data.sort === 'string'
-			&& !this.columns.properties.some(column => column.name === request.data.sort && column.multiple)) {
+		const sort = typeof request.data.sort === 'string' ? resolveListPath(type, request.data.sort) : undefined
+		if (sort && !this.columns.properties.some(column => column.name === sort && column.multiple)) {
 			const reverse = 'reverse' in request.data
-			const sort    = request.data.sort
 			const index   = sortProperties.indexOf(sort)
 			if (index >= 0) {
 				sortProperties.splice(index, 1)

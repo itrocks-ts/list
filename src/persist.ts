@@ -4,6 +4,7 @@ import { routeOf }             from '@itrocks/route'
 import { Parameter }           from './parameter'
 import { comparableListState } from './session-state'
 import { listSessionChanged }  from './session-state'
+import { migrateListState }    from './session-state'
 
 interface Container
 {
@@ -13,8 +14,9 @@ interface Container
 export function load(list: Container, request: Request, type: Type)
 {
 	if (!request.session.list) return {}
-	const serialized: Container = request.session.list[routeOf(type)]
-	if (!serialized) return {}
+	const stored = request.session.list[routeOf(type)]
+	if (!stored) return {}
+	const serialized: Container = migrateListState(stored, type)
 	for (const key of Object.keys(list)) {
 		const parameter = list[key]
 		if (!(parameter instanceof Parameter) || !serialized[key]) continue
@@ -35,7 +37,7 @@ export function save(list: Container, request: Request, type: Type)
 	}
 	const previous = request.session.list[routeOf(type)]
 	request.session.list[routeOf(type)] = serialized
-	if (previous?.columns && (comparableListState(previous) !== comparableListState(serialized))) {
+	if (previous?.columns && (comparableListState(migrateListState(previous, type)) !== comparableListState(serialized))) {
 		listSessionChanged(request, type)
 	}
 }

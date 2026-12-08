@@ -3,14 +3,66 @@ import { createRequire } from 'node:module'
 import { test }          from 'node:test'
 
 const require = createRequire(import.meta.url)
-const { Route } = require('@itrocks/route')
+const { City, Invoice } = require('./fixtures/graph.cjs')
+const { FormerName } = require('@itrocks/former-name')
+const { Route, routeOf } = require('@itrocks/route')
+const { Columns } = require('../cjs/columns.js')
+const { ColumnWidths } = require('../cjs/column-widths.js')
 const { Filter } = require('../cjs/filter.js')
+const { Sort } = require('../cjs/sort.js')
 const { load, save } = require('../cjs/persist.js')
 const { listSessionDependsOn, listState, replaceListState } = require('@itrocks/list/session-state')
 
 class Movie {}
 Route('/session-state-movie')(Movie)
 const initial = { columns: ['title'], filter: { hidden: 'saved', title: 'Alien' }, sort: [['title', false]] }
+
+FormerName('town')(Invoice.prototype, 'city')
+FormerName('zip')(City.prototype, 'postcode')
+
+test('former column paths migrate across list settings and missing sorts are discarded on save', () => {
+	const request = { data: {}, session: {} }
+	const columns = new Columns()
+	const list = { columns, columnWidths: new ColumnWidths(columns), filter: new Filter(columns), sort: new Sort(columns) }
+	const stored = {
+		columns: ['town.zip', 'number', 'city.postcode'],
+		columnWidths: { 'town.zip': 160 },
+		filter: { 'town.zip': 'old', 'city.postcode': '3000', number: '' },
+		sort: [['missing', true], ['town.zip', true], ['number', false], ['city.postcode', false]]
+	}
+	const expected = {
+		columns: ['city.postcode', 'number'],
+		columnWidths: { 'city.postcode': 160 },
+		filter: { 'city.postcode': '3000', number: '' },
+		sort: [['city.postcode', false], ['number', false]]
+	}
+	let changes = 0
+	listSessionDependsOn({ changed: () => { changes ++ } })
+	try {
+		replaceListState(request, Invoice, stored)
+		assert.deepEqual(listState(request, Invoice), expected)
+		load(list, request, Invoice)
+		list.columnWidths.getParams(request)
+		list.sort.getParams(request, Invoice)
+		assert.equal(columns.properties[0].width, 160)
+		assert.deepEqual(list.sort.sortOption().properties, ['city.postcode', 'number'])
+		save(list, request, Invoice)
+		assert.deepEqual(request.session.list[routeOf(Invoice)], expected)
+		assert.equal(changes, 0)
+	}
+	finally {
+		listSessionDependsOn({ changed: () => {} })
+	}
+})
+
+test('a stale sort request uses the renamed path or leaves the current order intact', () => {
+	const sort = new Sort(new Columns())
+	sort.unserialize([['number', false]])
+	sort.getParams({ data: { sort: 'missing' } }, Invoice)
+	assert.deepEqual(sort.serialize(), [['number', false]])
+	sort.getParams({ data: { sort: 'town.zip', reverse: '' } }, Invoice)
+	assert.deepEqual(sort.serialize(), [['city.postcode', true], ['number', false]])
+})
 
 test('the session port copies only persistent settings and replaces or resets the entire state', () => {
 	const request = { session: {} }

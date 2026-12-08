@@ -4,6 +4,7 @@ import { Request as ServerRequest } from '@itrocks/request-response'
 import { Response }                 from '@itrocks/request-response'
 import { routeOf }                  from '@itrocks/route'
 import { isColumnWidth }            from './column-widths'
+import { resolveListPath }          from './property-path'
 
 export type ListQueryState = { fields: Record<string, string>; syntax?: 'logical'; text: string }
 
@@ -32,7 +33,7 @@ export function listSessionDependsOn(overrides: Partial<ListSessionDependencies>
 
 export function listState(request: ServerRequest, type: Type): ListState
 {
-	const state = request.session.list?.[routeOf(type)] ?? {}
+	const state = migrateListState(request.session.list?.[routeOf(type)] ?? {}, type)
 	return structuredClone({
 		columns: state.columns,
 		...(state.columnWidths && Object.keys(state.columnWidths).length ? { columnWidths: state.columnWidths } : {}),
@@ -40,6 +41,42 @@ export function listState(request: ServerRequest, type: Type): ListState
 		...(state.listQuery ? { listQuery: state.listQuery } : {}),
 		sort:    state.sort
 	})
+}
+
+export function migrateListState(state: ListState, type: Type): ListState
+{
+	const paths  = new Map<string, string | undefined>()
+	const pathOf = (path: string) => {
+		if (!paths.has(path)) {
+			paths.set(path, resolveListPath(type, path))
+		}
+		return paths.get(path)
+	}
+	const migrateEntries = <V>(entries: [string, V][], discardUnknown = false): [string, V][] =>
+	{
+		const migrated = new Map<string, V>()
+		for (const [path, value] of entries) {
+			const resolved = pathOf(path)
+			if ((resolved === undefined) && discardUnknown) continue
+			const name = resolved ?? path
+			if ((path === name) || !migrated.has(name)) {
+				migrated.set(name, value)
+			}
+		}
+		return [...migrated]
+	}
+
+	return {
+		...state,
+		...(state.columns      && { columns: [...new Set(state.columns.map(path => pathOf(path) ?? path))] }),
+		...(state.columnWidths && { columnWidths: Object.fromEntries(migrateEntries(Object.entries(state.columnWidths))) }),
+		...(state.filter       && { filter: Object.fromEntries(migrateEntries(Object.entries(state.filter))) }),
+		...(state.listQuery?.fields && { listQuery: {
+			...state.listQuery,
+			fields: Object.fromEntries(migrateEntries(Object.entries(state.listQuery.fields)))
+		} }),
+		...(state.sort && { sort: migrateEntries(state.sort, true) })
+	}
 }
 
 export function replaceListState(request: ServerRequest, type: Type, state?: ListState): void
