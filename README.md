@@ -223,8 +223,9 @@ visible-id reloads and count. Singular columns require a capable projection adap
 their values through the configured entity reader for the projected visible row ids.
 
 Columns are canonical root-relative paths. The list uses public reflection to resolve metadata and supplies each
-projected value to the existing HTML transformer of its final property. Singular object columns request their finite
-representative scalar closure, including nested representative relations. Singular rendering performs no lazy read.
+projected value to the HTML transformer of its final property, trying `LIST` before `OUTPUT`.
+Singular object columns request their finite representative scalar closure, including nested representative relations.
+Singular rendering performs no lazy read.
 Absent relationships render empty cells; ignored scalar conversions render `Unavailable`;
 missing representative fields fail explicitly. Plural paths through a relationship and paths with unknown multiplicity
 are refused before SQL.

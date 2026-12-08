@@ -8,6 +8,7 @@ import { compositeOf }                 from '@itrocks/composition'
 import { HtmlContainer }               from '@itrocks/core-transformers'
 import { storeOutput }                 from '@itrocks/core-transformers'
 import { displayOf }                   from '@itrocks/property-view'
+import { visibilityOf }                from '@itrocks/property-view'
 import { ReflectClass }                from '@itrocks/reflect'
 import { ReflectProperty }             from '@itrocks/reflect'
 import { ReflectPropertyPath }         from '@itrocks/reflect-path'
@@ -17,8 +18,7 @@ import { Selection }                   from '@itrocks/storage'
 import { SelectionError }              from '@itrocks/storage'
 import { tr }                          from '@itrocks/translate'
 import { applyTransformer }            from '@itrocks/transformer'
-import { HTML }                        from '@itrocks/transformer'
-import { OUTPUT }                      from '@itrocks/transformer'
+import { HTML, LIST, OUTPUT }          from '@itrocks/transformer'
 import { resolveTransformer }          from '@itrocks/transformer'
 import type { ListColumnOutput }       from './access'
 import { escapeFilterText }            from './filter-summary'
@@ -38,16 +38,29 @@ export function listRepresentationDependsOn(overrides: Partial<RepresentationDep
 }
 
 export function representationFields(
-	type: Type, ancestors: readonly Type[] = [], property?: RepresentationProperty
+	type:      Type,
+	ancestors: readonly Type[] = [],
+	property?: RepresentationProperty,
+	direction: typeof LIST | typeof OUTPUT = OUTPUT
 ): string[]
 {
 	if (ancestors.includes(type)) throw new SelectionError('unsupported-selection', 'Cyclic object representation')
 	const branch = [...ancestors, type]
 	const fields = dependencies.fields?.(type, branch, property)
-	if (!fields && property && resolveTransformer(property.class.type, property.name, HTML, OUTPUT) !== storeOutput)
-		throw new SelectionError('unsupported-selection', 'Undeclared custom object representation')
+	if (!fields && property) {
+		const { class: owner, name } = property
+		const list                   = (direction === LIST) && resolveTransformer(owner.type, name, HTML, LIST)
+		if ((list || (resolveTransformer(owner.type, name, HTML, OUTPUT)) !== storeOutput)) {
+			throw new SelectionError('unsupported-selection', 'Undeclared custom object representation')
+		}
+	}
 	return (fields ?? representativeOf(type).map(String)).flatMap(path => {
 		const resolved = resolvePropertyPath(type, path)
+		if (resolved.segments.some(property =>
+			visibilityOf(property.class.type, property.name, HTML, OUTPUT) === 'invisible'
+		)) {
+			return []
+		}
 		if (resolved.targetMultiplicity !== 'one')
 			throw new SelectionError('unsupported-selection', path)
 		return resolved.target
@@ -75,6 +88,11 @@ export class ListColumn
 	{
 		this.field = encodeURIComponent(name).replaceAll('.', '%2E')
 		const resolved = resolvePropertyPath(root, name)
+		if (resolved.segments.some(property =>
+			visibilityOf(property.class.type, property.name, HTML, LIST) === 'invisible'
+		)) {
+			throw new SelectionError('unsupported-selection', 'Column unavailable')
+		}
 		this.multiple = resolved.targetMultiplicity === 'many'
 		this.sortable = !this.multiple
 		if (this.multiple && resolved.segments.length > 1) {
@@ -107,7 +125,7 @@ export class ListColumn
 		this.label = resolved.segments.map(property => tr(displayOf(property.class.type, property.name))).join('.')
 		if (this.component) this.fields = this.component.column.fields
 		if (resolved.target && !this.multiple)
-			this.fields = representationFields(resolved.target, [], resolved.property)
+			this.fields = representationFields(resolved.target, [], resolved.property, LIST)
 	}
 
 	get escapedSearch(): string
@@ -117,6 +135,14 @@ export class ListColumn
 
 	async output(cell: ProjectionCell, output?: ListColumnOutput, object?: object): Promise<string>
 	{
+		if (
+			(cell.kind !== 'unloaded')
+			&& (await visibilityOf(
+				this.property.class.type, this.property.name, HTML, LIST, () => (cell.kind === 'value') ? cell.value : null
+			)) === 'invisible'
+		) {
+			return ''
+		}
 		if (output) {
 			const property = object
 				? new ReflectPropertyPath(object as Record<string, unknown>, this.name)
@@ -148,7 +174,7 @@ export class ListColumn
 		const mode = this.multiple ? multipleOutputOf(this.property.class.type, this.property.name) : undefined
 		const lines = this.multiple && (mode === 'lines')
 		return await applyTransformer(
-			cell.value, this.property.class.type, this.property.name, HTML, OUTPUT,
+			cell.value, this.property.class.type, this.property.name, HTML, [LIST, OUTPUT],
 			new HtmlContainer(false, !this.multiple || lines)
 		)
 	}

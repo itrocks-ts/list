@@ -20,7 +20,7 @@ const { initCollectionHtmlTransformers } = require('@itrocks/core-transformers')
 const { Component } = require('@itrocks/composition')
 const { MultipleOutput, multipleOutputOf } = require('@itrocks/list/multiple-output')
 const { PropertySelect } = require('@itrocks/property-select')
-const { HTML, OUTPUT, setPropertyTransformer, setPropertyTypeTransformer } = require('@itrocks/transformer')
+const { CONTINUE, HTML, LIST, OUTPUT, setPropertyTransformer, setPropertyTypeTransformer } = require('@itrocks/transformer')
 const storage = require('@itrocks/storage')
 const original = storage.dataSource
 ListProperties('number')(Invoice)
@@ -99,6 +99,35 @@ test('object and deep columns derive a finite representation closure through ref
 	assert.equal(await column.output({ kind: 'absent', at: 'city' }), '')
 	assert.match(await new ListColumn(Invoice, 'number').output({ kind: 'unloaded', reason: 'ignored' }), /Unavailable/)
 	setPropertyTransformer(Invoice, 'city', HTML, OUTPUT, storeOutput)
+})
+
+test('list cells prefer list rendering and fall back to output', async () => {
+	setPropertyTransformer(Invoice, 'number', HTML, OUTPUT, value => `detail: ${value}`)
+	setPropertyTransformer(Invoice, 'number', HTML, LIST, value => value === '1' ? 'compact' : CONTINUE, true)
+	try {
+		const column = new ListColumn(Invoice, 'number')
+		assert.equal(await column.output({ kind: 'value', value: '1' }), 'compact')
+		assert.equal(await column.output({ kind: 'value', value: '2' }), 'detail: 2')
+	}
+	finally {
+		setPropertyTransformer(Invoice, 'number', HTML, LIST, false)
+		setPropertyTransformer(Invoice, 'number', HTML, OUTPUT, false)
+	}
+})
+
+test('a custom list transformer for an object uses the declared projection', async () => {
+	setPropertyTransformer(Invoice, 'city', HTML, LIST, value => value.name)
+	try {
+		assert.throws(() => new ListColumn(Invoice, 'city'), /Undeclared custom object representation/)
+		listRepresentationDependsOn({ fields: () => ['name'] })
+		const column = new ListColumn(Invoice, 'city')
+		assert.deepEqual(column.selection(), { path: 'city', objectFields: ['name'] })
+		assert.equal(await column.output({ kind: 'value', loadedFields: ['name'], value: { name: 'Paris' } }), 'Paris')
+	}
+	finally {
+		listRepresentationDependsOn({ fields: undefined })
+		setPropertyTransformer(Invoice, 'city', HTML, LIST, false)
+	}
 })
 
 test('plural, cyclic and undeclared custom representation closures fail before projection', () => {

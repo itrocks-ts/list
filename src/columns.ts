@@ -1,5 +1,6 @@
 import { Type }                  from '@itrocks/class-type'
 import { ListReflectClass }      from '@itrocks/list-properties'
+import { visibilityOf }          from '@itrocks/property-view'
 import { resolvePropertyPath }   from '@itrocks/reflect-path'
 import { Request }               from '@itrocks/request-response'
 import { dataSource }            from '@itrocks/storage'
@@ -11,6 +12,7 @@ import { ProjectionResult }      from '@itrocks/storage'
 import { SearchType }            from '@itrocks/storage'
 import { Selection }             from '@itrocks/storage'
 import { Sort }                  from '@itrocks/storage'
+import { HTML, LIST }            from '@itrocks/transformer'
 import type { ListAccess }       from './access'
 import type { ListColumnOutput } from './access'
 import type { ListColumnsView }  from './access'
@@ -51,6 +53,7 @@ export class Columns<T extends object> extends Parameter implements Iterable<Lis
 		if (!this.configured && !this.length) {
 			this.properties = new ListReflectClass(type)
 				.listProperties()
+				.filter(property => visibilityOf(type, property.name, HTML, LIST) !== 'invisible')
 				.map(property => new ListColumn(type, String(property.name)))
 		}
 		this.configured = true
