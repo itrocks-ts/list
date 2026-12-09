@@ -3,6 +3,7 @@ import type { Type }                from '@itrocks/class-type'
 import type { StateRecord }         from '@itrocks/property-select'
 import type { ResolvedPropertyPath } from '@itrocks/reflect-path'
 import type { Response }            from '@itrocks/request-response'
+import type { Identifier }          from '@itrocks/storage'
 import type { ProjectionCell }      from '@itrocks/storage'
 import type { Sort }                from '@itrocks/storage'
 import type { ListColumn }          from './projection'
@@ -21,6 +22,7 @@ export type ListColumnOutput = (
 export type ListColumnsView = {
 	objectFields?:    (column: ListColumn) => readonly string[] | { projected: readonly string[] } | undefined
 	output?:          ListColumnOutput
+	prepareOutput?:   (columns: readonly ListColumn[], ids: readonly Identifier[], access: ListAccess) => Promise<void>
 	searchModifiers?: ListSearchModifiers
 	searchOnOwner?:   (property: ResolvedPropertyPath) => boolean
 	sort?:            Sort

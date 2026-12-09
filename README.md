@@ -100,6 +100,13 @@ templates or the configured data source.
 
 For `json()`, the scope is passed directly to `dataSource().search()`.
 
+### Preparing column output
+
+A custom `ListColumnsView` can implement `prepareOutput(columns, ids, access)` to load supplementary rendering data.
+It receives the requested columns and the record identifiers returned by the scoped query in display order.
+The hook also runs when columns are loaded on demand, and completes before their cells are rendered.
+Authorise each supplementary property path with `access.authorise(path)` before reading it.
+
 ## Search filters
 
 The filter button in the first column submits the column filters, as does Enter in a filter field.

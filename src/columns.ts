@@ -137,6 +137,8 @@ export async function projectColumnOutput<T extends object>(
 		}
 	}
 	const result = await projectColumns(type, columns, search, options, extraFields)
+	await view?.prepareOutput?.(columns, result.rows.map(row => row.rootId), access)
+
 	let   objectOf: ColumnObject | undefined
 	if (fullColumns.size || projected.size) {
 		const ids     = result.rows.filter(row => fullColumns.size || !row.object).map(row => row.rootId)
