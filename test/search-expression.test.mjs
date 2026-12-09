@@ -8,7 +8,7 @@ const { Select } = require('@itrocks/sql-build')
 const { AND, OR, LogicalFunction, and, between, equal, greaterOrEqual, less, like, or }
 	= require('@itrocks/sql-functions')
 const { Filter } = require('../cjs/filter.js')
-const { searchExpression } = require('@itrocks/list/search-expression.js')
+const { searchExpression, splitSearchPrefix } = require('@itrocks/list/search-expression.js')
 const { Invoice } = require('./fixtures/graph.cjs')
 
 class Entry {}
@@ -24,6 +24,16 @@ function filtered(property, value, type = Entry)
 	filter.getParams({ data: { search: { [property]: value } } })
 	return { filter, search: filter.searchObject(type) }
 }
+
+test('preserves modifier groups and only removes whitespace after the prefix', () => {
+	const characters = '↑↓↔⇈⇊'
+	assert.deepEqual(splitSearchPrefix('↓\t↔ ↓↓  criterion ↓', characters), {
+		prefix: '↓\t↔ ↓↓', text: 'criterion ↓'
+	})
+	assert.deepEqual(splitSearchPrefix('↓ ↓ ', characters), { prefix: '↓ ↓', text: '' })
+	assert.deepEqual(splitSearchPrefix(' ↑criterion', characters), { prefix: '', text: ' ↑criterion' })
+	assert.deepEqual(splitSearchPrefix('="↑"', characters), { prefix: '', text: '="↑"' })
+})
 
 test('both OR separators retain the existing prefix, wildcard and exact comparisons', () => {
 	for (const separator of [',', '|']) {

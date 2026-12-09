@@ -56,3 +56,11 @@ initial list and feed rows while retaining the applied sort and direction in the
 With `searchOnOwner(property)`, a column extension can make a filter search the object owning the configured
 property. List applies the same representative matching used for object columns and authorises the resulting
 paths. For a property at the root, the filter searches the listed object.
+
+`searchModifiers.characters` declares optional prefix characters. List stores the original column input and compiles
+the text after the prefix. Spaces can delimit groups of prefix characters within an input and are preserved between
+groups. A prefix on its own contributes no column condition. When a prefix accompanies user
+criteria, `searchModifiers.expand(criteria, scopedCriteria, prefixes, access, scope)` can return the effective search.
+The callback receives the authorised user criteria, the scoped criteria, one modifier string per input and the
+mandatory scope when supplied. The extension authorises any additional paths it uses. List applies the mandatory
+scope to the expanded search before counting, fetching feed rows or resolving a selection.

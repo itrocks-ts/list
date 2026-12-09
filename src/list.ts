@@ -33,8 +33,10 @@ import { selectorStateKey }       from './selector-state'
 import { prepareListSession }     from './session-state'
 import { Sort }                   from './sort'
 
-export { listAccess, listDependsOn } from './access'
-export type { ListAccess, ListColumnOutput, ListColumnsView, ListDependencies, ListView } from './access'
+export      { listAccess, listDependsOn }         from './access'
+export type { ListAccess, ListView }              from './access'
+export type { ListColumnOutput, ListColumnsView } from './access'
+export type { ListDependencies }                  from './access'
 
 @Need('Store', 'new')
 @Route('/list')
@@ -76,6 +78,7 @@ export class List<T extends object = object> extends Action<T>
 
 		const prepared = await prepareListSession(request)
 		if (prepared) return prepared
+
 		this.columnWidths.unserialize(undefined)
 		load(this, request.request, type)
 
@@ -83,27 +86,36 @@ export class List<T extends object = object> extends Action<T>
 		const access = await listAccess(request)
 		for (const column of columns) {
 			await access.authorise(column.name)
-			for (const field of column.fields ?? []) await access.authorise(`${column.name}.${field}`)
+			for (const field of column.fields ?? []) {
+				await access.authorise(`${column.name}.${field}`)
+			}
 		}
 		const canResize = this.canResizeColumns(request)
 		const resizing  = ('resizeColumn' in request.request.data) || ('columnWidth' in request.request.data)
 		if (resizing && (request.request.method !== 'POST')) return this.htmlResponse('', 405)
-		if (resizing && !canResize) return this.htmlResponse('', 403)
-		if (!this.columnWidths.getParams(request.request)) return this.htmlResponse('', 400)
+		if (resizing && !canResize)                          return this.htmlResponse('', 403)
+		if (!this.columnWidths.getParams(request.request))   return this.htmlResponse('', 400)
 		const batch = typeof request.request.data.loadColumns === 'string'
-		if (resizing || (request.request.data.columns !== undefined && typeof request.request.data.column !== 'string'
-			&& !batch)) {
+		if (
+			resizing
+			|| ((request.request.data.columns !== undefined) && (typeof request.request.data.column !== 'string') && !batch)
+		) {
 			save(this, request.request, type)
 			return this.htmlResponse('', 204)
 		}
 
 		feed.getParams(request.request)
-		filter.getParams(request.request, type)
-		for (const column of columns) column.search = filter.search[column.name] ?? ''
 		sort.getParams(request.request, type)
+		const columnsView       = this.columnsView(type, Object.entries(sort.sorted ?? {})[0])
+		filter.prefixCharacters = columnsView?.searchModifiers?.characters ?? ''
+		filter.getParams(request.request, type)
+		for (const column of columns) {
+			column.search = filter.search[column.name] ?? ''
+		}
 
-		const columnsView  = this.columnsView(type, Object.entries(sort.sorted ?? {})[0])
-		const activeSearch = await listSearch(request, filter, access, scope, columnsView?.searchOnOwner)
+		const activeSearch = await listSearch(
+			request, filter, access, scope, columnsView?.searchOnOwner, columnsView?.searchModifiers
+		)
 		if (captureListSearch(request, activeSearch)) {
 			return this.htmlResponse('', 204)
 		}
@@ -118,12 +130,18 @@ export class List<T extends object = object> extends Action<T>
 		if (batch) {
 			try {
 				const names = (request.request.data.loadColumns as string).split(',').filter(Boolean)
-				if (new Set(names).size !== names.length) throw new Error('Duplicate column paths')
+				if (new Set(names).size !== names.length) {
+					throw new Error('Duplicate column paths')
+				}
 				const requested = names.map(path => new ListColumn(type, path))
 				for (const column of requested) {
-					if (!columns.serialize().includes(column.name)) throw new Error('Column absent from configuration')
+					if (!columns.serialize().includes(column.name)) {
+						throw new Error('Column absent from configuration')
+					}
 					await access.authorise(column.name)
-					for (const field of column.fields ?? []) await access.authorise(`${column.name}.${field}`)
+					for (const field of column.fields ?? []) {
+						await access.authorise(`${column.name}.${field}`)
+					}
 				}
 				const ids = request.request.data.rowIds
 				if (typeof ids !== 'string') {
@@ -152,7 +170,9 @@ export class List<T extends object = object> extends Action<T>
 				const path = request.request.data.column
 				await access.authorise(path)
 				const column = new ListColumn(type, path)
-				for (const field of column.fields ?? []) await access.authorise(`${path}.${field}`)
+				for (const field of column.fields ?? []) {
+					await access.authorise(`${path}.${field}`)
+				}
 				if (request.request.data.validate === '1') {
 					return this.jsonResponse({ label: column.label, path, sortable: column.sortable })
 				}
@@ -191,25 +211,37 @@ export class List<T extends object = object> extends Action<T>
 		const generalActions:   ActionEntry[] = []
 		const selectionActions: ActionEntry[] = []
 		for (const action of getActions(type, route.slice(route.lastIndexOf('/') + 1))) {
-			const actions = (action.need === 'object') ? selectionActions : generalActions
+			const actions = (action.need === 'object')
+				? selectionActions
+				: generalActions
 			actions.push(action)
 		}
 
 		let selectorBootstrap: string | undefined
 		if (access.bootstrap) {
-			const state = await selectorStateBootstrap(request)
-			const metadata = await access.bootstrap([...columns].map(column => column.name), state.record)
+			const state       = await selectorStateBootstrap(request)
+			const metadata    = await access.bootstrap([...columns].map(column => column.name), state.record)
 			selectorBootstrap = encodeURIComponent(JSON.stringify({ ...state, ...metadata }))
 		}
 		const focus       = request.request.method === 'POST' ? request.request.data.focusListColumn : undefined
 		const focusColumn = [...columns].find(column => column.field === focus)?.field ?? ''
 		return this.htmlTemplateResponse(
 			{
-				canResize, columns, columnsView: columnsView?.view, count, filterBar: this.filterBar(request), focusColumn,
-				generalActions, objects,
-				root: access.root, search: filter.search,
-				selectionActions, selectorBootstrap, selectorKey: selectorStateKey(request), type,
+				canResize,
+				columns,
+				columnsView: columnsView?.view,
+				count,
+				filterBar: this.filterBar(request),
+				focusColumn,
+				generalActions,
+				objects,
+				root:      access.root,
+				search:    filter.search,
 				selection: selectionActions.length ? await selection?.view(request, activeSearch, count) : undefined,
+				selectionActions,
+				selectorBootstrap,
+				selectorKey: selectorStateKey(request),
+				type,
 				view: await listView(request)
 			},
 			request,

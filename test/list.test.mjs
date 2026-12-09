@@ -77,6 +77,30 @@ test('html keeps the mandatory scope on paginated feed requests', async () => {
 	assert.equal(response.template, 'feed.html')
 })
 
+test('a search prefix expands the combined criteria and still enforces the list scope', async () => {
+	const { AND, OR } = require('@itrocks/sql-functions')
+	const { calls, list } = listDouble()
+	const scope = { tenant: 42 }
+	const filters = { owner: '↑', text: 'Alice' }
+	const expanded = { [OR]: [{ text: like('Alice%') }, { text: 'Related' }] }
+	list.filter = new Filter({ map: callback => Object.keys(filters).map(name => callback({ name })) })
+	list.columnsView = () => ({ searchModifiers: {
+		characters: '↑',
+		expand(criteria, scopedCriteria, prefixes, _access, mandatoryScope) {
+			assert.deepEqual({ ...criteria }, { text: like('Alice%') })
+			assert.deepEqual({ ...scopedCriteria }, { tenant: 42, text: like('Alice%') })
+			assert.deepEqual(prefixes, ['↑'])
+			assert.equal(mandatoryScope, scope)
+			return expanded
+		}
+	} })
+
+	const response = await list.html(actionRequest({ search: filters }), scope)
+	assert.deepEqual(response.data.search, filters)
+	assert.deepEqual(calls.select[0].search, { [AND]: [expanded, scope] })
+	assert.equal(calls.count[0].search, calls.select[0].search)
+})
+
 test('html restores session filters for queries and inputs, and accepts clearing them', async () => {
 	const session = {}
 	const render = async data => {

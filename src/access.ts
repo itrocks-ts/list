@@ -7,6 +7,7 @@ import type { ProjectionCell }      from '@itrocks/storage'
 import type { Sort }                from '@itrocks/storage'
 import type { ListColumn }          from './projection'
 import type { ListSearch }          from './search'
+import type { ListSearchModifiers } from './search'
 
 export type ListAccess = {
 	authorise(path: string): Promise<void>
@@ -18,11 +19,12 @@ export type ListColumnOutput = (
 ) => string | undefined | Promise<string | undefined>
 
 export type ListColumnsView = {
-	objectFields?:  (column: ListColumn) => readonly string[] | { projected: readonly string[] } | undefined
-	output?:        ListColumnOutput
-	searchOnOwner?: (property: ResolvedPropertyPath) => boolean
-	sort?:          Sort
-	view?:          ListView
+	objectFields?:    (column: ListColumn) => readonly string[] | { projected: readonly string[] } | undefined
+	output?:          ListColumnOutput
+	searchModifiers?: ListSearchModifiers
+	searchOnOwner?:   (property: ResolvedPropertyPath) => boolean
+	sort?:            Sort
+	view?:            ListView
 }
 
 export type ListDependencies = {
@@ -47,14 +49,14 @@ export function listAccess(request: Request): Promise<ListAccess>
 	return dependencies.access(request)
 }
 
+export function listColumnsView(type: Type, primarySort?: Readonly<[string, boolean]>): ListColumnsView | undefined
+{
+	return dependencies.columnsView?.(type, primarySort)
+}
+
 export function listDependsOn(overrides: Partial<ListDependencies>): void
 {
 	Object.assign(dependencies, overrides)
-}
-
-export function listView(request: Request): Promise<ListView | undefined>
-{
-	return dependencies.view(request)
 }
 
 export function listSelection()
@@ -62,7 +64,7 @@ export function listSelection()
 	return dependencies.selection
 }
 
-export function listColumnsView(type: Type, primarySort?: Readonly<[string, boolean]>): ListColumnsView | undefined
+export function listView(request: Request): Promise<ListView | undefined>
 {
-	return dependencies.columnsView?.(type, primarySort)
+	return dependencies.view(request)
 }

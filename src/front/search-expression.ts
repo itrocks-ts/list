@@ -1,18 +1,33 @@
 
 export type SearchComparison = ':' | '=' | '!' | '!=' | '<' | '<=' | '>' | '>='
 
-export type SearchExpression = { comparison?: SearchComparison; value: string } | {
-	operator: 'AND' | 'OR'
-	operands: SearchExpression[]
-}
+export type SearchExpression = { comparison?: SearchComparison; value: string }
+	| { operator: 'AND' | 'OR'; operands: SearchExpression[] }
 
 export const columnComparison = /^(>=|<=|<>|!=|[><=!≠])(.*)$/s
 
 export function searchExpression(input: string): SearchExpression
 {
 	// Preserve ordinary input exactly, including spaces used by existing scalar criteria.
-	if (!/[,|&+()"\\]/.test(input)) return { value: input }
-	return new SearchParser(input).parse()
+	return /[,|&+()"\\]/.test(input)
+		? new SearchParser(input).parse()
+		: { value: input }
+}
+
+export function splitSearchPrefix(input: string, characters: string): { prefix: string, text: string }
+{
+	let position  = 0
+	let prefixEnd = 0
+	for (const character of input) {
+		if (characters.includes(character)) {
+			prefixEnd = position + character.length
+		}
+		else if (!prefixEnd || character.trim()) {
+			break
+		}
+		position += character.length
+	}
+	return { prefix: input.slice(0, prefixEnd), text: input.slice(position) }
 }
 
 class SearchParser
@@ -25,8 +40,12 @@ class SearchParser
 	private and(): SearchExpression
 	{
 		const operands = [this.primary()]
-		while (this.take('&+')) operands.push(this.primary())
-		return (operands.length === 1) ? operands[0] : { operator: 'AND', operands }
+		while (this.take('&+')) {
+			operands.push(this.primary())
+		}
+		return (operands.length === 1)
+			? operands[0]
+			: { operator: 'AND', operands }
 	}
 
 	private fail(message: string): never
@@ -37,15 +56,21 @@ class SearchParser
 	private or(): SearchExpression
 	{
 		const operands = [this.and()]
-		while (this.take(',|')) operands.push(this.and())
-		return (operands.length === 1) ? operands[0] : { operator: 'OR', operands }
+		while (this.take(',|')) {
+			operands.push(this.and())
+		}
+		return (operands.length === 1)
+			? operands[0]
+			: { operator: 'OR', operands }
 	}
 
 	parse(): SearchExpression
 	{
 		const expression = this.or()
 		this.space()
-		if (this.position !== this.input.length) this.fail('Unexpected character')
+		if (this.position !== this.input.length) {
+			this.fail('Unexpected character')
+		}
 		return expression
 	}
 
@@ -58,10 +83,10 @@ class SearchParser
 			}
 			return expression
 		}
-		let value  = ''
 		let length = 0
 		let quoted = false
 		let seen   = false
+		let value  = ''
 		while (this.position < this.input.length) {
 			const character = this.input[this.position]
 			if (!quoted && ',|&+()'.includes(character)) break
@@ -81,7 +106,9 @@ class SearchParser
 			}
 			else {
 				value += character
-				if (quoted || character.trim()) length = value.length
+				if (quoted || character.trim()) {
+					length = value.length
+				}
 				seen ||= !!character.trim()
 			}
 		}
