@@ -6,6 +6,8 @@ import { routeOf }                  from '@itrocks/route'
 import { isColumnWidth }            from './column-widths'
 import { resolveListPath }          from './property-path'
 
+export { resolveListPath } from './property-path'
+
 export type ListQueryState = { fields: Record<string, string>; syntax?: 'logical'; text: string }
 
 export type ListState = {
@@ -52,30 +54,30 @@ export function migrateListState(state: ListState, type: Type): ListState
 		}
 		return paths.get(path)
 	}
-	const migrateEntries = <V>(entries: [string, V][], discardUnknown = false): [string, V][] =>
+	const migrateEntries = <V>(entries: [string, V][]): [string, V][] =>
 	{
 		const migrated = new Map<string, V>()
 		for (const [path, value] of entries) {
-			const resolved = pathOf(path)
-			if ((resolved === undefined) && discardUnknown) continue
-			const name = resolved ?? path
+			const name = pathOf(path)
+			if (name === undefined) continue
 			if ((path === name) || !migrated.has(name)) {
 				migrated.set(name, value)
 			}
 		}
 		return [...migrated]
 	}
+	const columns = state.columns?.flatMap(path => pathOf(path) ?? [])
 
 	return {
 		...state,
-		...(state.columns      && { columns: [...new Set(state.columns.map(path => pathOf(path) ?? path))] }),
+		...(columns && { columns: (columns.length || !state.columns?.length) ? [...new Set(columns)] : undefined }),
 		...(state.columnWidths && { columnWidths: Object.fromEntries(migrateEntries(Object.entries(state.columnWidths))) }),
 		...(state.filter       && { filter: Object.fromEntries(migrateEntries(Object.entries(state.filter))) }),
 		...(state.listQuery?.fields && { listQuery: {
 			...state.listQuery,
 			fields: Object.fromEntries(migrateEntries(Object.entries(state.listQuery.fields)))
 		} }),
-		...(state.sort && { sort: migrateEntries(state.sort, true) })
+		...(state.sort && { sort: migrateEntries(state.sort) })
 	}
 }
 

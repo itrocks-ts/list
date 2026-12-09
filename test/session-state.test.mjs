@@ -25,9 +25,9 @@ test('former column paths migrate across list settings and missing sorts are dis
 	const columns = new Columns()
 	const list = { columns, columnWidths: new ColumnWidths(columns), filter: new Filter(columns), sort: new Sort(columns) }
 	const stored = {
-		columns: ['town.zip', 'number', 'city.postcode'],
-		columnWidths: { 'town.zip': 160 },
-		filter: { 'town.zip': 'old', 'city.postcode': '3000', number: '' },
+		columns: ['missing', 'town.zip', 'number', 'city.postcode'],
+		columnWidths: { missing: 100, 'town.zip': 160 },
+		filter: { missing: 'obsolete', 'town.zip': 'old', 'city.postcode': '3000', number: '' },
 		sort: [['missing', true], ['town.zip', true], ['number', false], ['city.postcode', false]]
 	}
 	const expected = {
@@ -62,6 +62,14 @@ test('a stale sort request uses the renamed path or leaves the current order int
 	assert.deepEqual(sort.serialize(), [['number', false]])
 	sort.getParams({ data: { sort: 'town.zip', reverse: '' } }, Invoice)
 	assert.deepEqual(sort.serialize(), [['city.postcode', true], ['number', false]])
+})
+
+test('the list uses default columns when all saved columns were removed', () => {
+	const request = { session: {} }
+	replaceListState(request, Invoice, { columns: ['missing'] })
+	assert.equal(listState(request, Invoice).columns, undefined)
+	replaceListState(request, Invoice, { columns: [] })
+	assert.deepEqual(listState(request, Invoice).columns, [])
 })
 
 test('the session port copies only persistent settings and replaces or resets the entire state', () => {
