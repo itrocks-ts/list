@@ -6,11 +6,13 @@ import { Request }               from '@itrocks/request-response'
 import { dataSource }            from '@itrocks/storage'
 import type { Identifier }       from '@itrocks/storage'
 import { Identifiers }           from '@itrocks/storage'
+import { isIdentifier }          from '@itrocks/storage'
 import { Option }                from '@itrocks/storage'
 import { ProjectionCell }        from '@itrocks/storage'
 import { ProjectionResult }      from '@itrocks/storage'
 import { SearchType }            from '@itrocks/storage'
 import { Selection }             from '@itrocks/storage'
+import { SelectionError }        from '@itrocks/storage'
 import { Sort }                  from '@itrocks/storage'
 import { HTML, LIST }            from '@itrocks/transformer'
 import type { ListAccess }       from './access'
@@ -105,6 +107,70 @@ export class Columns<T extends object> extends Parameter implements Iterable<Lis
 
 }
 
+async function loadColumnObjects<T extends object>(
+	result: ProjectionResult<T>, columns: readonly ListColumn[]
+): Promise<ProjectionResult<T>>
+{
+	const ids     = new Map<Type, Map<string, Identifier>>()
+	const objects = new Map<Type, Map<string, object>>()
+
+	function collect(column: ListColumn, cell: ProjectionCell): void
+	{
+		if (cell.kind !== 'value') return
+		if (column.component) {
+			for (const value of cell.value as ProjectionCell[]) {
+				collect(column.component.column, value)
+			}
+			return
+		}
+		if (!column.fullObject || !column.target) return
+		const id = (cell.value as { id?: unknown } | null)?.id
+		if (!isIdentifier(id)) {
+			throw new SelectionError('unsupported-selection', 'Missing object identity: ' + column.name)
+		}
+		let selected = ids.get(column.target)
+		if (!selected) {
+			ids.set(column.target, selected = new Map())
+		}
+		selected.set(String(id), id)
+	}
+
+	for (const row of result.rows) {
+		columns.forEach((column, index) => collect(column, row.cells[index]))
+	}
+	if (!ids.size) return result
+
+	for (const [type, selected] of ids) {
+		const loaded = await dataSource().readMultiple(type, [...selected.values()])
+		objects.set(type, new Map(loaded.map(object => [String(object.id), object])))
+	}
+
+	function replace(column: ListColumn, cell: ProjectionCell): ProjectionCell
+	{
+		if (cell.kind !== 'value') return cell
+		if (column.component) {
+			return {
+				...cell,
+				value: (cell.value as ProjectionCell[]).map(value => replace(column.component!.column, value))
+			}
+		}
+		if (!column.fullObject || !column.target) return cell
+		const id     = (cell.value as { id: Identifier }).id
+		const object = objects.get(column.target)?.get(String(id))
+		return object
+			? { kind: 'value', loadedFields: column.fields, value: object }
+			: { kind: 'absent', at: column.name }
+	}
+
+	return {
+		...result,
+		rows: result.rows.map(row => ({
+			...row,
+			cells: columns.map((column, index) => replace(column, row.cells[index]))
+		}))
+	}
+}
+
 export async function projectColumnOutput<T extends object>(
 	type: Type<T>, source: Columns<T> | readonly ListColumn[], search: SearchType<T>, options: Option[],
 	access: ListAccess, view?: ListColumnsView
@@ -163,6 +229,14 @@ export async function projectColumnOutput<T extends object>(
 }
 
 export async function projectColumns<T extends object>(
+	type: Type<T>, columns: readonly ListColumn[], search: SearchType<T>, options: Option[],
+	extraFields?: ReadonlySet<string>
+): Promise<ProjectionResult<T>>
+{
+	return loadColumnObjects(await selectColumns(type, columns, search, options, extraFields), columns)
+}
+
+async function selectColumns<T extends object>(
 	type: Type<T>, columns: readonly ListColumn[], search: SearchType<T>, options: Option[],
 	extraFields?: ReadonlySet<string>
 ): Promise<ProjectionResult<T>>

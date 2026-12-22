@@ -118,7 +118,7 @@ test('list cells prefer list rendering and fall back to output', async () => {
 test('a custom list transformer for an object uses the declared projection', async () => {
 	setPropertyTransformer(Invoice, 'city', HTML, LIST, value => value.name)
 	try {
-		assert.throws(() => new ListColumn(Invoice, 'city'), /Undeclared custom object representation/)
+		assert.equal(new ListColumn(Invoice, 'city').fullObject, true)
 		listRepresentationDependsOn({ fields: () => ['name'] })
 		const column = new ListColumn(Invoice, 'city')
 		assert.deepEqual(column.selection(), { path: 'city', objectFields: ['name'] })
@@ -337,24 +337,26 @@ test('default route resolves List after adding public dependency hooks', () => {
 	assert.equal(require('@itrocks/route').resolveDestination('@itrocks/list'), require('@itrocks/list').List)
 })
 
-test('undeclared object transformers fail before querying; declared fields are accepted', async () => {
+test('custom object transformers are admitted and may declare projected fields', async () => {
 	let queries = 0
 	storage.dataSource = () => ({ select: () => { queries ++; assert.fail('No undeclared projection') } })
 	const custom = value => value.postcode
 	setPropertyTransformer(Invoice, 'city', HTML, OUTPUT, custom)
-	const response = await new List().html(request({ column: 'city', rowIds: '1' }))
-	assert.equal(response.statusCode, 400)
-	assert.match(response.body, /Undeclared custom object representation/)
+	const list = new List()
+	list.jsonResponse = (body, status = 200) => ({ body, status })
+	const response = await list.html(request({ column: 'city', validate: '1' }))
+	assert.equal(response.status, 200)
+	assert.equal(new ListColumn(Invoice, 'city').fullObject, true)
 	assert.equal(queries, 0)
 	listRepresentationDependsOn({ fields: type => type === City ? ['postcode'] : representativeOf(type).map(String) })
 	assert.deepEqual(new ListColumn(Invoice, 'city').fields, ['postcode'])
 	listRepresentationDependsOn({ fields: undefined })
 	setPropertyTransformer(Invoice, 'city', HTML, OUTPUT, storeOutput)
 	setPropertyTransformer(City, 'country', HTML, OUTPUT, custom)
-	assert.throws(() => new ListColumn(Invoice, 'city'), /Undeclared custom object representation/)
+	assert.equal(new ListColumn(Invoice, 'city').fullObject, true)
 	setPropertyTransformer(City, 'country', HTML, OUTPUT, storeOutput)
 	setPropertyTypeTransformer(City, HTML, OUTPUT, custom)
-	assert.throws(() => new ListColumn(Invoice, 'cityOther'), /Undeclared custom object representation/)
+	assert.equal(new ListColumn(Invoice, 'cityOther').fullObject, true)
 	setPropertyTypeTransformer(City, HTML, OUTPUT, storeOutput)
 })
 
@@ -487,4 +489,148 @@ test('a column view receives the full path bound to the source object and its cl
 	finally {
 		listDependsOn({ access: async () => ({ authorise: async () => {} }), columnsView: undefined })
 	}
+})
+
+test('custom object transformers receive full entities loaded once for all visible references', async () => {
+	const { Transform } = require('@itrocks/transformer')
+	const calls = []
+	const selected = []
+	const city = Object.assign(new City(), { id: 2, name: 'Paris', postcode: '75000' })
+	const other = Object.assign(new City(), { id: 3, name: 'Lyon', postcode: '69000' })
+	const render = (value, target, property) => {
+		assert.ok(value instanceof City)
+		assert.equal(target, Invoice)
+		assert.ok(['city', 'cityOther'].includes(property))
+		return value.name + ' ' + value.postcode
+	}
+	Transform(HTML, LIST, render)(Invoice.prototype, 'city')
+	Transform(HTML, LIST, render)(Invoice.prototype, 'cityOther')
+	const criteria = { active: true }
+	const options = [new storage.Identifiers([11, 12, 13])]
+	storage.dataSource = () => ({
+		readMultiple: async (type, ids) => {
+			calls.push({ type, ids })
+			return [other, city]
+		},
+		select: async (type, paths, search, receivedOptions) => {
+			selected.push({ type, paths, search, options: receivedOptions })
+			return { rootType: Invoice, columns: paths.map(selection => ({
+				path: typeof selection === 'string' ? selection : selection.path,
+				kind: typeof selection === 'string' ? 'scalar' : 'object'
+			})), rows: [
+				{ rootId: 11, cells: [
+					{ kind: 'value', value: { id: 2 } }, { kind: 'value', value: { id: 3 } },
+					{ kind: 'value', value: 'INV-11' }
+				] },
+				{ rootId: 12, cells: [
+					{ kind: 'value', value: { id: '2' } }, { kind: 'absent', at: 'cityOther' },
+					{ kind: 'value', value: 'INV-12' }
+				] },
+				{ rootId: 13, cells: [
+					{ kind: 'value', value: { id: 404 } }, { kind: 'unloaded', reason: 'ignored' },
+					{ kind: 'value', value: 'INV-13' }
+				] }
+			] }
+		}
+	})
+	try {
+		const columns = ['city', 'cityOther', 'number'].map(path => new ListColumn(Invoice, path))
+		const result = await projectColumns(Invoice, columns, criteria, options)
+		assert.deepEqual(selected, [{
+			type: Invoice, search: criteria, options,
+			paths: [{ path: 'city', objectFields: [] }, { path: 'cityOther', objectFields: [] }, 'number']
+		}])
+		assert.deepEqual(calls, [{ type: City, ids: ['2', 3, 404] }])
+		assert.equal(result.rows[0].cells[0].value, city)
+		assert.equal(result.rows[1].cells[0].value, city)
+		assert.equal(await columns[0].output(result.rows[0].cells[0]), 'Paris 75000')
+		assert.equal(await columns[1].output(result.rows[0].cells[1]), 'Lyon 69000')
+		assert.equal(await columns[1].output(result.rows[1].cells[1]), '')
+		assert.equal(await columns[0].output(result.rows[2].cells[0]), '')
+		assert.match(await columns[1].output(result.rows[2].cells[1]), /Unavailable/)
+		assert.equal(result.rows[0].cells[2].value, 'INV-11')
+		assert.equal(calls.length, 1, 'Rendering cells must not read entities again')
+	}
+	finally {
+		setPropertyTransformer(Invoice, 'city', HTML, LIST, false)
+		setPropertyTransformer(Invoice, 'cityOther', HTML, LIST, false)
+	}
+})
+
+test('custom object loads authorise every field before reading data', async () => {
+	setPropertyTransformer(Invoice, 'city', HTML, LIST, value => value.postcode)
+	storage.dataSource = () => ({
+		select: () => assert.fail('Denied columns must not be projected'),
+		readMultiple: () => assert.fail('Denied objects must not be loaded')
+	})
+	const authorised = []
+	listDependsOn({ access: async () => ({ authorise: async path => {
+		authorised.push(path)
+		if (path === 'city.postcode') throw new Error('Forbidden postcode')
+	} }) })
+	try {
+		const list = new List()
+		list.jsonResponse = (body, status = 200) => ({ body, status })
+		const response = await list.html(request({ column: 'city', rowIds: '1' }))
+		assert.equal(response.status, 400)
+		assert.match(response.body.error, /Forbidden postcode/)
+		assert.ok(authorised.includes('city.postcode'))
+	}
+	finally {
+		listDependsOn({ access: async () => ({ authorise: async () => {} }) })
+		setPropertyTransformer(Invoice, 'city', HTML, LIST, false)
+	}
+})
+
+test('empty and absent custom object projections do not load entities', async () => {
+	setPropertyTransformer(Invoice, 'city', HTML, LIST, value => value.name)
+	let rows = []
+	storage.dataSource = () => ({
+		readMultiple: () => assert.fail('No object identity to load'),
+		select: async () => ({ rootType: Invoice, columns: [{ path: 'city', kind: 'object' }], rows })
+	})
+	try {
+		const column = new ListColumn(Invoice, 'city')
+		assert.deepEqual((await projectColumns(Invoice, [column], {}, [])).rows, [])
+		rows = [{ rootId: 1, cells: [{ kind: 'absent', at: 'city' }] }]
+		const result = await projectColumns(Invoice, [column], {}, [])
+		assert.equal(await column.output(result.rows[0].cells[0]), '')
+	}
+	finally { setPropertyTransformer(Invoice, 'city', HTML, LIST, false) }
+})
+
+test('custom object transformers in component columns use batched referenced entities', async () => {
+	const { Composite } = require('@itrocks/composition')
+	Component()(City.prototype, 'children')
+	Composite()(City.prototype, 'parent')
+	setPropertyTransformer(City, 'country', HTML, LIST, value => value.name)
+	const country = Object.assign(new Country(), { id: 3, name: 'France' })
+	const reads = []
+	storage.dataSource = () => ({
+		readMultiple: async (type, ids) => {
+			reads.push({ type, ids })
+			return [country]
+		},
+		select: async (type, selections) => ({
+			rootType: type,
+			columns: selections.map(selection => ({ path: selection.path, kind: 'object' })),
+			rows: (type === Invoice)
+				? [{ rootId: 1, cells: [{ kind: 'value', value: { id: 7 } }] }]
+				: [
+					{ rootId: 8, cells: [
+						{ kind: 'value', value: { id: 7 } }, { kind: 'value', value: { id: 3 } }
+					] },
+					{ rootId: 9, cells: [
+						{ kind: 'value', value: { id: 7 } }, { kind: 'value', value: { id: 3 } }
+					] }
+				]
+		})
+	})
+	try {
+		const column = new ListColumn(Invoice, 'city.children.country')
+		const result = await projectColumns(Invoice, [column], {}, [])
+		assert.deepEqual(reads, [{ type: Country, ids: [3] }])
+		assert.equal(await column.output(result.rows[0].cells[0]), 'France, France')
+	}
+	finally { setPropertyTransformer(City, 'country', HTML, LIST, false) }
 })

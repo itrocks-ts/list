@@ -231,8 +231,10 @@ their values through the configured entity reader for the projected visible row 
 
 Columns are canonical root-relative paths. The list uses public reflection to resolve metadata and supplies each
 projected value to the HTML transformer of its final property, trying `LIST` before `OUTPUT`.
-Singular object columns request their finite representative scalar closure, including nested representative relations.
-Singular rendering performs no lazy read.
+Standard singular object columns request their finite representative scalar closure, including nested representative
+relations. Their rendering performs no lazy read. A custom object transformer without declared input fields instead
+requests object identities and loads the referenced entities in one batch per type for the visible rows. Repeated
+references share the same loaded instance, including references in different columns.
 Absent relationships render empty cells; ignored scalar conversions render `Unavailable`;
 missing representative fields fail explicitly. Plural paths through a relationship and paths with unknown multiplicity
 are refused before SQL.
@@ -254,14 +256,21 @@ class Movie {
 }
 ```
 
-`@itrocks/list/projection` exports `ListColumn`, `representationFields` and `listRepresentationDependsOn`. Custom output
-transformations must declare every input through the `fields(type, ancestors, property?)` resolver when their inputs
-differ from `representativeOf(type)`. Return relative paths, or `undefined` to use the standard metadata. An object
-property/type transformer other than public `storeOutput` is refused before querying unless the resolver declares its
-fields. This check also applies to nested representative relations. A custom global representative callback must provide
-a resolver as part of its composition; arbitrary callback internals are not inferred. Cyclic representative expansion is
-rejected. The hook does not change SQL construction or object reconstruction. Object heading sort expands to
-representative scalar paths followed by object identity; storage adds the root tie-breaker.
+`@itrocks/list/projection` exports `ListColumn`, `representationFields` and `listRepresentationDependsOn`.
+Custom property and type transformers receive the related entity as their first argument. The `LIST` transformer is
+preferred over `OUTPUT`. No input-field declaration is required: `ListColumn.fullObject` identifies the fallback to
+batch entity loading. Its `fields` lists the target properties to authorise before querying. Missing related records
+render empty cells, and ignored projected values remain unavailable. Further relationships retain the entity reader's
+ordinary lazy-loading behaviour.
+
+To keep a custom representation projected, declare its inputs through the optional
+`fields(type, ancestors, property?)` resolver. Return relative paths, or `undefined` to use standard metadata and the
+full-object fallback when necessary. Explicit fields avoid the entity reads. `representationFields` itself still
+rejects undeclared custom representations, including nested ones; `ListColumn` handles this condition by requesting
+full entities. Cyclic representative expansion and errors thrown by a custom resolver remain errors. A custom global
+representative callback must provide a resolver as part of its composition; arbitrary callback internals are not inferred.
+Standard object headings sort by representative scalar paths followed by identity; full-object fallback headings sort
+by identity. Storage adds the root tie-breaker.
 
 `GET /<business-route>/list?column=<path>&rowIds=<comma-separated-identifiers>` uses the HTML action and returns a JSON
 column descriptor with rendered cells keyed by root id. It intersects visible ids with the current filters and mandatory

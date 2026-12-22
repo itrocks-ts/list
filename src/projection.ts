@@ -51,7 +51,7 @@ export function representationFields(
 		const { class: owner, name } = property
 		const list                   = (direction === LIST) && resolveTransformer(owner.type, name, HTML, LIST)
 		if ((list || (resolveTransformer(owner.type, name, HTML, OUTPUT)) !== storeOutput)) {
-			throw new SelectionError('unsupported-selection', 'Undeclared custom object representation')
+			throw new UndeclaredRepresentationError()
 		}
 	}
 	return (fields ?? representativeOf(type).map(String)).flatMap(path => {
@@ -68,12 +68,23 @@ export function representationFields(
 	})
 }
 
+class UndeclaredRepresentationError extends SelectionError
+{
+
+	constructor()
+	{
+		super('unsupported-selection', 'Undeclared custom object representation')
+	}
+
+}
+
 export class ListColumn
 {
 
 	readonly component?: { column: ListColumn; inverse: string; parent: string; path: string; type: Type }
 	readonly field: string
 	readonly fields?: readonly string[]
+	readonly fullObject: boolean = false
 	readonly label: string
 	readonly multiple: boolean
 	readonly property: ReflectPropertyPath<Record<string, unknown>, string>
@@ -124,8 +135,16 @@ export class ListColumn
 		this.target = resolved.target
 		this.label = resolved.segments.map(property => tr(displayOf(property.class.type, property.name))).join('.')
 		if (this.component) this.fields = this.component.column.fields
-		if (resolved.target && !this.multiple)
-			this.fields = representationFields(resolved.target, [], resolved.property, LIST)
+		if (resolved.target && !this.multiple) {
+			try {
+				this.fields = representationFields(resolved.target, [], resolved.property, LIST)
+			}
+			catch (error) {
+				if (!(error instanceof UndeclaredRepresentationError)) throw error
+				this.fullObject = true
+				this.fields = Object.keys(new ReflectClass(resolved.target).propertyTypes)
+			}
+		}
 	}
 
 	get escapedSearch(): string
@@ -182,12 +201,17 @@ export class ListColumn
 	selection(): Selection
 	{
 		if (this.multiple) throw new SelectionError('multiple-values', this.name)
+		if (this.fullObject) {
+			return { path: this.name, objectFields: [] }
+		}
 		return this.fields ? { path: this.name, objectFields: this.fields } : this.name
 	}
 
 	sortPaths(): string[]
 	{
-		return this.fields ? [...this.fields.map(field => `${this.name}.${field}`), this.name] : [this.name]
+		return (this.fields && !this.fullObject)
+			? [...this.fields.map(field => `${this.name}.${field}`), this.name]
+			: [this.name]
 	}
 
 }
